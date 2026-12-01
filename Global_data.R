@@ -106,8 +106,6 @@ pal_slope <- colorNumeric(palette = "viridis", domain = c(0, slope_q98),
 
 # Task 9: load large wood catchers (retention structures)
 catchers <- st_read("data/LW_retention_structures.shp")
-# Catcher number (id field not filled in QGIS)
-catchers$id <- seq_len(nrow(catchers))
 # Catcher midpoints, used as symbols visible at all zoom levels
 catchers_pts <- st_centroid(catchers)
 catchers <- st_transform(catchers, crs = 4326)
