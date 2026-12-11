@@ -121,6 +121,7 @@ output$map <- renderLeaflet({
     # Slope, nearest distance, wood by type and extra layers switched off when the app opens
     hideGroup(c("Large wood (by type)", "Slope", "Nearest distance", "Reaches",
                 "Upstream zones (2 km)", "Analysis extent"))
+})
 
 # DBSCAN clustering set by the user (section 2.1, advanced option) ----
 # Re-runs DBSCAN whenever the sliders change (same method as practical code: dbscan(coords, eps, minPts))
