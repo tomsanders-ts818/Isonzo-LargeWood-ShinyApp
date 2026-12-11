@@ -14,7 +14,7 @@ output$map <- renderLeaflet({
   # Changed: map opens fitted to the river extent (any screen size), with space for the clustering panel
   leaflet() %>%
     fitBounds(river_bb[["xmin"]], river_bb[["ymin"]], river_bb[["xmax"]], river_bb[["ymax"]],
-              options = list(paddingTopLeft = c(300, 40), paddingBottomRight = c(210, 110))) %>%
+              options = list(paddingTopLeft = c(290, 10), paddingBottomRight = c(30, 10))) %>%
     # Changed: satellite imagery shown by default (imagery used to identify large wood and place catchers)
     addProviderTiles (providers$Esri.WorldImagery, group = "Satellite") %>%
     addProviderTiles (providers$OpenStreetMap, group = "Street map") %>%
