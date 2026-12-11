@@ -201,14 +201,27 @@ clearance$popup <- paste0("<b>Clearance stretch, catcher ", clearance$id, "</b>"
                           clearance$Clear_jams, " jams)")
 
 # Catcher pop up text (same on the line and the pin)
+# Changed: short wording matching the final report and the digitised access routes (PA_catcher_access)
+catcher_protects <- c("Ponte di Piuma (Medium)",
+                      "Via Isonzo and SR305 (Medium)",
+                      "Ponte Ferroviario 1 & 2 (High), SS14 (Medium)",
+                      "SP19 (Medium)")
+catcher_why <- c("narrow section in a gap with little wood, just above the Piuma hot spot",
+                 "narrow section at the entry to the second urban reach, above Via Isonzo (recorded blockages)",
+                 "rare narrow single-thread section above the railway hot spots",
+                 "narrow, confined reach above SP19, most wood within 1 km of any bridge")
+catcher_access <- c("paved road to east bank through trees",
+                    "main road to east bank across one open field",
+                    "tarmac road to rural settlement, then east-bank dirt track",
+                    "straight farm track from road to east bank")
 catcher_popup <- function(d) {
   i <- match(d$id, clear_df$id)
   paste0("<b>Catcher ", d$id, "</b>",
-         "<br><b>Protects:</b> ", d$Protects,
-         "<br><b>Rationale:</b> ", d$Rationale,
-         "<br><b>Access:</b> ", d$Access, " (", access_m[d$id], " m from nearest paved road)",
+         "<br><b>Protects:</b> ", catcher_protects[d$id],
+         "<br><b>Why here:</b> ", catcher_why[d$id],
+         "<br><b>Access:</b> ", catcher_access[d$id], ", ", access_m[d$id], " m",
          "<br><b>Span:</b> ", round(d$Span_m), " m",
-         "<br><b>Clearance stretch:</b> ", round(clear_df$To_m[i] - clear_df$From_m[i]), " m to ",
+         "<br><b>Clearance:</b> ", round(clear_df$To_m[i] - clear_df$From_m[i]), " m to ",
          clear_df$Bridge[i], ", ", clear_df$Clear_LW[i], " pieces (", clear_df$Clear_jams[i], " jams)")
 }
 catchers$popup <- catcher_popup(catchers)
