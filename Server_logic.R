@@ -82,15 +82,14 @@ output$map <- renderLeaflet({
                popup = ~popup, group = "Large wood (by type)",
                options = markerOptions(zIndexOffset = 300)) %>%
     # Legends (each one shown only when its layer is ticked)
+    # Changed: right-hand side used for most legends (layer list collapsed), so nothing overlaps
     addLegend(position = "bottomleft", pal = pal_risk,
               values = factor(bridges$Risk, levels = c("High", "Medium", "Low")),
               title = "Bridge risk", opacity = 0.9, group = "Bridges") %>%
-    addLegend(position = "bottomleft", colors = "limegreen",
-              labels = "Proposed LW catcher", opacity = 1, group = "LW catchers") %>%
-    addLegend(position = "bottomleft", colors = "#32CD32",
-              labels = "Clearance stretch (catcher to last protected bridge)", opacity = 0.45,
-              group = "Clearance stretches") %>%
-    addLegend(position = "bottomleft", colors = c("black", "#8c8c8c"),
+    addLegend(position = "bottomright", colors = c("limegreen", "#a3e9a3"),
+              labels = c("Proposed catcher", "Clearance stretch (to last protected bridge)"),
+              title = "Mitigation", opacity = 1, group = "LW catchers") %>%
+    addLegend(position = "bottomright", colors = c("black", "#8c8c8c"),
               labels = c("FDR q < 0.05", "p < 0.05 only"),
               title = "Gi* hot spots (250 m)", opacity = 1, group = "Gi* hot-spot reaches") %>%
     addLegend(position = "bottomright", colors = c(cluster_swatch, noise_col),
@@ -111,17 +110,17 @@ output$map <- renderLeaflet({
     addLegend(position = "bottomleft", colors = "#808080",
               labels = "Channel and floodplain (heatmap extent)", opacity = 0.8, group = "Analysis extent") %>%
     # Task 8: layer control, including slope, satellite basemap and extra layers
+    # Changed: collapsed to an icon (opens on hover) so it doesn't cover the legends
     addLayersControl(
       baseGroups = c("Satellite", "Street map"),
       overlayGroups = c("River", "Bridges", "Large wood (DBSCAN clusters)", "Large wood (by type)",
                         "Heatmap", "Gi* hot-spot reaches", "LW catchers", "Clearance stretches",
                         "Nearest distance", "Slope", "Reaches", "Upstream zones (2 km)", "Analysis extent"),
-      options = layersControlOptions(collapsed = FALSE)
+      options = layersControlOptions(collapsed = TRUE)
     ) %>%
     # Slope, nearest distance, wood by type and extra layers switched off when the app opens
     hideGroup(c("Large wood (by type)", "Slope", "Nearest distance", "Reaches",
                 "Upstream zones (2 km)", "Analysis extent"))
-})
 
 # DBSCAN clustering set by the user (section 2.1, advanced option) ----
 # Re-runs DBSCAN whenever the sliders change (same method as practical code: dbscan(coords, eps, minPts))
