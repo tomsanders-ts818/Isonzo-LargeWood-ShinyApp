@@ -30,6 +30,10 @@ lw_points <- st_transform(lw_points, crs = 4326)
 river <- st_transform(river, crs = 4326)
 bridges <- st_transform(bridges, crs = 4326)
 
+# Colours shared with the report figures
+river_col <- "#1E90FF"
+noise_col <- "#bdbdbd"
+
 # Load clusters (DBSCAN, eps = 250 m, minPts = 5, from QGIS practical 2)
 clusters <- st_read("data/LW_dbscan_250m_min5.shp")
 
@@ -39,15 +43,24 @@ clusters <- st_transform(clusters, crs = 4326)
 clusters <- clusters[order(!is.na(clusters$CLUSTER_ID),
                            match(clusters$LW_Type, c("Single", "Jam", "Blockage"))), ]
 
+# Changed: cluster colours as in Figure 2 of the report: the Paired ramp re-ordered in steps of 5
+# (or the next prime step that does not divide the number of clusters), so neighbouring clusters contrast
+cluster_pal <- function(n) {
+  base <- colorRampPalette(brewer.pal(12, "Paired"))(n)
+  steps <- c(5, 7, 11, 13, 17, 19, 23)
+  k <- steps[n %% steps != 0][1]
+  base[(k * (0:(n - 1))) %% n + 1]
+}
+
 # Dynamically generate colours based on number of unique clusters
 # Changed: noise points (no cluster) excluded from the count and shown in grey
 num_clusters <- length(unique(na.omit(clusters$CLUSTER_ID)))
-pal_clusters <- colorFactor(palette = colorRampPalette(brewer.pal(12, "Paired"))(num_clusters),
-                            domain = na.omit(clusters$CLUSTER_ID),
-                            na.color = "grey")
+cluster_cols <- cluster_pal(num_clusters)
+pal_clusters <- colorFactor(palette = cluster_cols,
+                            domain = sort(unique(na.omit(clusters$CLUSTER_ID))),
+                            na.color = noise_col)
 
 # Legend swatch showing all cluster colours (one colour per cluster)
-cluster_cols <- colorRampPalette(brewer.pal(12, "Paired"))(num_clusters)
 cluster_swatch <- paste0("linear-gradient(to right, ", paste(cluster_cols, collapse = ", "), ")")
 
 # Task 5: add upstream large wood and terrain metrics (practical 3) to bridges
@@ -55,6 +68,14 @@ bridges_up <- st_read("data/P3_bridges_upstream.gpkg")
 bridges$LW_upstream <- bridges_up$LW_upstream[match(bridges$id, bridges_up$id)]
 bridges$tree_ratio <- bridges_up$tree_ratio[match(bridges$id, bridges_up$id)]
 bridges$mean_slope <- bridges_up$mean_slope[match(bridges$id, bridges_up$id)]
+
+# Risk class stability: % of 810 alternative scorings giving the same class (Table 1 of the report)
+stability <- c("Ponte di Piuma" = 83, "Ponte Pedonale" = 42, "Ponte ferroviario sull'Isonzo" = 64,
+               "SR56 Ponte VIII Agosto" = 78, "SR117 Ponte sull'Isonzo" = 89,
+               "A34 Villesse-Gorizia" = 89, "Via Isonzo" = 81, "SR305" = 67,
+               "Cormons-Redipuglia" = 78, "A4 Torino-Trieste" = 71, "Ponte Ferroviario 1" = 93,
+               "Ponte Ferroviario 2" = 89, "SS14" = 82, "SP19" = 76)
+bridges$Stable <- unname(stability[bridges$Name])
 
 # Risk colours (same on map and plots): High red, Medium orange, Low yellow
 risk_cols <- c("High" = "#d7191c", "Medium" = "#fd8d3c", "Low" = "#ffd92f")
@@ -74,8 +95,10 @@ bridge_icons <- lapply(risk_cols, function(col) makeIcon(iconUrl = bridge_svg(co
                                                          iconAnchorX = 9, iconAnchorY = 9))
 
 # Bridge pop up text
+# Changed: class stability from the sensitivity test added
 bridges$popup <- paste("<b>Bridge:</b>", bridges$Name,
                        "<br><b>Risk:</b>", bridges$Risk, paste0("(score ", bridges$Risk_score, ")"),
+                       "<br><b>Class stable in:</b>", paste0(bridges$Stable, "% of 810 sensitivity runs"),
                        "<br><b>Blockages recorded:</b>", bridges$Block_n,
                        "<br><b>LW within 1 km upstream:</b>", bridges$Up1000,
                        "<br><b>Jams within 1 km upstream:</b>", bridges$JamUp1000,
@@ -129,45 +152,120 @@ upstream_zones <- st_transform(upstream_zones, crs = 4326)
 zone_risk <- bridges$Risk[match(upstream_zones$Name, bridges$Name)]
 upstream_zones <- upstream_zones[order(match(zone_risk, c("Low", "Medium", "High"))), ]
 
-# Plots tab: data for interactive charts ----
 # Chainage of catchers (m downstream from upstream end, same as Chain_m for LW and bridges)
 river_m <- st_transform(river, crs = 32633)
-catchers_pts$Chain_m <- st_line_project(st_geometry(river_m),
-                                        st_geometry(st_transform(catchers_pts, crs = 32633)))
+catchers_pts$Chain_m <- as.numeric(st_line_project(st_geometry(river_m),
+                                                   st_geometry(st_transform(catchers_pts, crs = 32633))))
 
+# Report layers built along the river centreline (Figures 2-4) ----
+river_line <- st_geometry(river_m)[1]
+river_len <- as.numeric(st_length(river_line))
+# Section of river between two chainages (m), as a line
+reach_line <- function(from_m, to_m) {
+  st_cast(st_line_sample(river_line, sample = seq(from_m, to_m, length.out = 60) / river_len),
+          "LINESTRING")
+}
+make_reaches <- function(df) {
+  geom <- do.call(c, lapply(seq_len(nrow(df)), function(i) reach_line(df$From_m[i], df$To_m[i])))
+  st_transform(st_sf(df, geometry = geom), crs = 4326)
+}
+
+# Gi* hot-spot reaches (250 m segments, PA_hotspots_Gi_250m): p < 0.05, and FDR q < 0.05
+gi_p_df <- data.frame(From_m = c(2750, 19250, 24750, 26500, 27500, 30250, 33500),
+                      To_m   = c(3250, 20000, 25000, 27250, 28250, 30500, 34250))
+gi_fdr_df <- data.frame(From_m = c(2750, 26750, 27750, 33500),
+                        To_m   = c(3000, 27250, 28250, 34000))
+gi_p <- make_reaches(gi_p_df)
+gi_fdr <- make_reaches(gi_fdr_df)
+gi_p$popup <- paste0("<b>Gi* hot spot (p &lt; 0.05)</b><br>", gi_p$From_m / 1000, "-", gi_p$To_m / 1000, " km")
+gi_fdr$popup <- paste0("<b>Gi* hot spot (FDR q &lt; 0.05)</b><br>", gi_fdr$From_m / 1000, "-", gi_fdr$To_m / 1000, " km")
+
+# Clearance stretches: from each catcher downstream to the last Medium/High bridge it protects
+last_bridge <- c("Ponte di Piuma", "SR305", "SS14", "SP19")
+access_m <- c(64, 133, 259, 543)   # access route from nearest paved road (PA_catcher_access)
+clear_df <- data.frame(id = sort(catchers_pts$id))
+clear_df$Bridge <- last_bridge[clear_df$id]
+clear_df$From_m <- catchers_pts$Chain_m[match(clear_df$id, catchers_pts$id)]
+clear_df$To_m <- bridges$Chain_m[match(clear_df$Bridge, bridges$Name)]
+# Wood stored in each stretch (same rule as PA_clearance_stretches.R: up to 20 m below the bridge)
+clear_df$Clear_LW <- sapply(seq_len(nrow(clear_df)), function(i)
+  sum(lw_points$Chain_m > clear_df$From_m[i] & lw_points$Chain_m < clear_df$To_m[i] + 20))
+clear_df$Clear_jams <- sapply(seq_len(nrow(clear_df)), function(i)
+  sum(lw_points$Chain_m > clear_df$From_m[i] & lw_points$Chain_m < clear_df$To_m[i] + 20 &
+        lw_points$LW_Type == "Jam"))
+clearance <- make_reaches(clear_df)
+clearance$popup <- paste0("<b>Clearance stretch, catcher ", clearance$id, "</b>",
+                          "<br><b>Runs to:</b> ", clearance$Bridge,
+                          "<br><b>Length:</b> ", round(clearance$To_m - clearance$From_m), " m",
+                          "<br><b>Wood to clear:</b> ", clearance$Clear_LW, " pieces (",
+                          clearance$Clear_jams, " jams)")
+
+# Catcher pop up text (same on the line and the pin)
+catcher_popup <- function(d) {
+  i <- match(d$id, clear_df$id)
+  paste0("<b>Catcher ", d$id, "</b>",
+         "<br><b>Protects:</b> ", d$Protects,
+         "<br><b>Rationale:</b> ", d$Rationale,
+         "<br><b>Access:</b> ", d$Access, " (", access_m[d$id], " m from nearest paved road)",
+         "<br><b>Span:</b> ", round(d$Span_m), " m",
+         "<br><b>Clearance stretch:</b> ", round(clear_df$To_m[i] - clear_df$From_m[i]), " m to ",
+         clear_df$Bridge[i], ", ", clear_df$Clear_LW[i], " pieces (", clear_df$Clear_jams[i], " jams)")
+}
+catchers$popup <- catcher_popup(catchers)
+catchers_pts$popup <- catcher_popup(catchers_pts)
+
+# Large wood by type, as in Figure 1 (circle, triangle, diamond in purples)
+type_cols <- c("Blockage" = "#5a0a78", "Jam" = "#b83ce0", "Single" = "#f0a8ff")
+lw_type_svg <- function(type) {
+  shape <- switch(type,
+                  "Single"   = "<circle cx='8' cy='8' r='4.5' fill='#f0a8ff' stroke='black' stroke-width='1'/>",
+                  "Jam"      = "<polygon points='8,2 14,13.5 2,13.5' fill='#b83ce0' stroke='black' stroke-width='1'/>",
+                  "Blockage" = "<polygon points='8,1 15,8 8,15 1,8' fill='#5a0a78' stroke='white' stroke-width='1.2'/>")
+  svg <- paste0("<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'>", shape, "</svg>")
+  paste0("data:image/svg+xml;charset=utf-8,", URLencode(svg, reserved = TRUE))
+}
+lw_type_icons <- lapply(c(Single = "Single", Jam = "Jam", Blockage = "Blockage"), function(t)
+  makeIcon(iconUrl = lw_type_svg(t), iconWidth = 16, iconHeight = 16, iconAnchorX = 8, iconAnchorY = 8))
+lw_points$popup <- paste0("<b>Type:</b> ", lw_points$LW_Type,
+                          "<br><b>Geomorphic unit:</b> ", lw_points$GeomUnit,
+                          "<br><b>Distance downstream:</b> ", round(lw_points$Chain_m / 1000, 2), " km")
+
+# Plots tab: data for interactive charts ----
 # Colours used in all plots
-type_cols <- c("Single" = "#9ecae1", "Jam" = "#3182bd", "Blockage" = "#08306b")
 marker_cols <- c("High risk bridge" = "#d7191c", "Medium risk bridge" = "#fd8d3c",
-                 "Low risk bridge" = "#ffd92f", "LW catcher" = "limegreen")
+                 "Low risk bridge" = "#ffd92f", "Catcher" = "limegreen")
 
-# Plot 1: large wood along the river (per 1 km, by type), with bridges and catchers
+# Plot 1: large wood along the river (per 250 m, by type, same segments as Gi*), with bridges and catchers
 lw_df <- st_drop_geometry(lw_points)
-lw_df$LW_Type <- factor(lw_df$LW_Type, levels = c("Single", "Jam", "Blockage"))
-lw_df$km <- floor(lw_df$Chain_m / 1000)
-lw_km <- as.data.frame(table(km = lw_df$km, LW_Type = lw_df$LW_Type))
-lw_km$km <- as.numeric(as.character(lw_km$km))
-lw_km <- lw_km[lw_km$Freq > 0, ]
+lw_df$LW_Type <- factor(lw_df$LW_Type, levels = c("Blockage", "Jam", "Single"))  # Single at the bottom
+lw_df$seg <- floor(lw_df$Chain_m / 250) * 0.25
+lw_seg <- as.data.frame(table(seg = lw_df$seg, LW_Type = lw_df$LW_Type))
+lw_seg$seg <- as.numeric(as.character(lw_seg$seg))
+lw_seg <- lw_seg[lw_seg$Freq > 0, ]
 
 markers <- rbind(
   data.frame(Name = bridges$Name, Chain_m = bridges$Chain_m,
              Marker = paste(bridges$Risk, "risk bridge")),
-  data.frame(Name = paste("LW catcher", catchers_pts$id), Chain_m = as.numeric(catchers_pts$Chain_m),
-             Marker = "LW catcher"))
+  data.frame(Name = paste("Catcher", catchers_pts$id), Chain_m = catchers_pts$Chain_m,
+             Marker = "Catcher"))
 markers$Marker <- factor(markers$Marker, levels = names(marker_cols))
 
 p_chainage <- ggplot() +
-  geom_col_interactive(data = lw_km,
-                       aes(x = km + 0.5, y = Freq, fill = LW_Type,
-                           tooltip = paste0(km, "-", km + 1, " km: ", Freq, " ", LW_Type),
-                           data_id = km),
-                       width = 1, colour = "white", linewidth = 0.2) +
+  # Gi* hot spots (FDR q < 0.05) shaded, as in Figure 3
+  geom_rect(data = gi_fdr_df, aes(xmin = From_m / 1000, xmax = To_m / 1000, ymin = -Inf, ymax = Inf),
+            fill = "grey45", alpha = 0.25) +
+  geom_col_interactive(data = lw_seg,
+                       aes(x = seg + 0.125, y = Freq, fill = LW_Type,
+                           tooltip = paste0(seg, "-", seg + 0.25, " km: ", Freq, " ", LW_Type),
+                           data_id = seg),
+                       width = 0.25, colour = "white", linewidth = 0.1) +
   # Bridges as thin dashed lines, catchers as thicker solid lines
-  geom_vline_interactive(data = markers[markers$Marker != "LW catcher", ],
+  geom_vline_interactive(data = markers[markers$Marker != "Catcher", ],
                          aes(xintercept = Chain_m / 1000, colour = Marker,
                              tooltip = paste0(Name, " (", round(Chain_m / 1000, 1), " km)"),
                              data_id = Name),
                          linewidth = 0.6, linetype = "dashed") +
-  geom_vline_interactive(data = markers[markers$Marker == "LW catcher", ],
+  geom_vline_interactive(data = markers[markers$Marker == "Catcher", ],
                          aes(xintercept = Chain_m / 1000, colour = Marker,
                              tooltip = paste0(Name, " (", round(Chain_m / 1000, 1), " km)"),
                              data_id = Name),
@@ -177,8 +275,9 @@ p_chainage <- ggplot() +
   guides(colour = guide_legend(override.aes = list(linetype = c("dashed", "dashed", "dashed", "solid"),
                                                    linewidth = c(0.6, 0.6, 0.6, 1.4)))) +
   scale_x_continuous(breaks = seq(0, 45, 5), expand = c(0.01, 0)) +
-  labs(x = "Distance downstream from upstream end of reach (km)", y = "Large wood pieces per km",
-       title = "Large wood along the River Isonzo") +
+  labs(x = "Distance downstream from upstream end of reach (km)", y = "Large wood pieces per 250 m",
+       title = "Large wood along the River Isonzo",
+       subtitle = "Grey shading: Gi* hot spots (FDR q < 0.05)") +
   theme_minimal(base_size = 12) +
   theme(legend.position = "bottom")
 
@@ -191,6 +290,7 @@ p_bridges <- ggplot(br_df) +
   geom_col_interactive(aes(x = Name, y = Up1000, fill = Risk,
                            tooltip = paste0("<b>", Name, "</b>",
                                             "<br>Risk: ", Risk, " (score ", Risk_score, ")",
+                                            "<br>Class stable in: ", Stable, "% of 810 runs",
                                             "<br>LW within 1 km upstream: ", Up1000,
                                             "<br>Jams within 1 km upstream: ", JamUp1000,
                                             "<br>LW in 2 km upstream zone: ", LW_upstream,

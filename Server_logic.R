@@ -36,8 +36,9 @@ output$map <- renderLeaflet({
                                "<br><b>Large wood in zone:</b>", lw_count,
                                "<br><b>Tree cover:</b>", round(tree_ratio * 100, 1), "%"),
                 group = "Upstream zones (2 km)") %>%
-    addPolylines(data = river, color = "blue",
-                 weight = 2, opacity = 0.8, group = "River") %>%
+    # Changed: river in the same blue as the report figures
+    addPolylines(data = river, color = river_col,
+                 weight = 2, opacity = 0.9, group = "River") %>%
     # Extra layers: reaches coloured by morphology
     addPolylines(data = reaches, color = ~pal_morph(Morph),
                  weight = 5, opacity = 0.9,
@@ -45,6 +46,16 @@ output$map <- renderLeaflet({
                                 "<br><b>Morphology:</b>", Morph,
                                 "<br><b>Length:</b>", round(Len_km, 1), "km"),
                  group = "Reaches") %>%
+    # Gi* hot-spot reaches as in Figure 2: white casing, grey p < 0.05, black FDR q < 0.05 on top
+    addPolylines(data = gi_p, color = "white", weight = 11, opacity = 1,
+                 group = "Gi* hot-spot reaches") %>%
+    addPolylines(data = gi_p, color = "#8c8c8c", weight = 7, opacity = 1,
+                 popup = ~popup, group = "Gi* hot-spot reaches") %>%
+    addPolylines(data = gi_fdr, color = "black", weight = 7, opacity = 1,
+                 popup = ~popup, group = "Gi* hot-spot reaches") %>%
+    # Clearance stretches (catcher to last protected bridge) as in Figures 3 and 4
+    addPolylines(data = clearance, color = "#32CD32", weight = 14, opacity = 0.45,
+                 popup = ~popup, group = "Clearance stretches") %>%
     # Task 6: nearest distance between large wood and bridges
     addPolylines(data = nearest_lines, color = "black",
                  weight = 1, opacity = 0.8,
@@ -57,22 +68,37 @@ output$map <- renderLeaflet({
                  weight = 11, opacity = 1, group = "LW catchers") %>%
     addPolylines(data = catchers, color = "limegreen",
                  weight = 7, opacity = 1,
-                 label = ~paste("LW catcher", id),
-                 popup = ~paste("<b>Large wood catcher:</b>", id,
-                                "<br><b>Protects:</b>", Protects,
-                                "<br><b>Rationale:</b>", Rationale,
-                                "<br><b>Access:</b>", Access,
-                                "<br><b>Span:</b>", round(Span_m), "m"),
+                 label = ~paste("Catcher", id),
+                 popup = ~popup,
                  group = "LW catchers") %>%
+    # Large wood by type as in Figure 1 (off when the app opens)
+    addMarkers(data = lw_points[lw_points$LW_Type == "Single", ], icon = lw_type_icons[["Single"]],
+               popup = ~popup, group = "Large wood (by type)",
+               options = markerOptions(zIndexOffset = 100)) %>%
+    addMarkers(data = lw_points[lw_points$LW_Type == "Jam", ], icon = lw_type_icons[["Jam"]],
+               popup = ~popup, group = "Large wood (by type)",
+               options = markerOptions(zIndexOffset = 200)) %>%
+    addMarkers(data = lw_points[lw_points$LW_Type == "Blockage", ], icon = lw_type_icons[["Blockage"]],
+               popup = ~popup, group = "Large wood (by type)",
+               options = markerOptions(zIndexOffset = 300)) %>%
     # Legends (each one shown only when its layer is ticked)
     addLegend(position = "bottomleft", pal = pal_risk,
               values = factor(bridges$Risk, levels = c("High", "Medium", "Low")),
               title = "Bridge risk", opacity = 0.9, group = "Bridges") %>%
     addLegend(position = "bottomleft", colors = "limegreen",
               labels = "Proposed LW catcher", opacity = 1, group = "LW catchers") %>%
-    addLegend(position = "bottomright", colors = c(cluster_swatch, "grey"),
+    addLegend(position = "bottomleft", colors = "#32CD32",
+              labels = "Clearance stretch (catcher to last protected bridge)", opacity = 0.45,
+              group = "Clearance stretches") %>%
+    addLegend(position = "bottomleft", colors = c("black", "#8c8c8c"),
+              labels = c("FDR q < 0.05", "p < 0.05 only"),
+              title = "Gi* hot spots (250 m)", opacity = 1, group = "Gi* hot-spot reaches") %>%
+    addLegend(position = "bottomright", colors = c(cluster_swatch, noise_col),
               labels = c("In a DBSCAN cluster (one colour per cluster)", "Noise (not in a cluster)"),
-              title = "Large wood", opacity = 0.9, group = "Large Wood") %>%
+              title = "Large wood", opacity = 0.9, group = "Large wood (DBSCAN clusters)") %>%
+    addLegend(position = "bottomright", colors = unname(type_cols),
+              labels = c("Blockage (diamond)", "Jam (triangle)", "Single (circle)"),
+              title = "Large wood type", opacity = 1, group = "Large wood (by type)") %>%
     addLegend(position = "bottomright", pal = pal_heatmap,
               values = range(values(heatmap), na.rm = TRUE),
               title = "LW density (KDE, r = 250 m)", opacity = 0.7, group = "Heatmap") %>%
@@ -87,17 +113,21 @@ output$map <- renderLeaflet({
     # Task 8: layer control, including slope, satellite basemap and extra layers
     addLayersControl(
       baseGroups = c("Satellite", "Street map"),
-      overlayGroups = c("River", "Bridges", "Nearest distance", "Large Wood", "Heatmap", "Slope",
-                        "LW catchers", "Reaches", "Upstream zones (2 km)", "Analysis extent"),
+      overlayGroups = c("River", "Bridges", "Large wood (DBSCAN clusters)", "Large wood (by type)",
+                        "Heatmap", "Gi* hot-spot reaches", "LW catchers", "Clearance stretches",
+                        "Nearest distance", "Slope", "Reaches", "Upstream zones (2 km)", "Analysis extent"),
       options = layersControlOptions(collapsed = FALSE)
     ) %>%
-    # Slope, nearest distance and extra layers switched off when the app opens
-    hideGroup(c("Slope", "Nearest distance", "Reaches", "Upstream zones (2 km)", "Analysis extent"))
+    # Slope, nearest distance, wood by type and extra layers switched off when the app opens
+    hideGroup(c("Large wood (by type)", "Slope", "Nearest distance", "Reaches",
+                "Upstream zones (2 km)", "Analysis extent"))
 })
 
 # DBSCAN clustering set by the user (section 2.1, advanced option) ----
 # Re-runs DBSCAN whenever the sliders change (same method as practical code: dbscan(coords, eps, minPts))
 lw_db <- reactive({
+  # Changed: at the report settings the QGIS clusters are shown (same numbers and colours as Figure 2)
+  if (input$eps == 250 && input$minpts == 5) return(clusters)
   cl <- dbscan(lw_xy, eps = input$eps, minPts = input$minpts)$cluster
   out <- clusters
   out$CLUSTER_ID <- ifelse(cl == 0, NA, cl)
@@ -127,15 +157,14 @@ observeEvent(input$reset_db, {
 observe({
   d <- lw_db()
   ids <- sort(unique(na.omit(d$CLUSTER_ID)))
+  fill_cols <- rep(noise_col, nrow(d))
   if (length(ids) > 0) {
-    pal_live <- colorFactor(palette = colorRampPalette(brewer.pal(12, "Paired"))(length(ids)),
-                            domain = ids, na.color = "grey")
-    fill_cols <- pal_live(d$CLUSTER_ID)
-  } else {
-    fill_cols <- rep("grey", nrow(d))
+    # Changed: same re-ordered palette as Figure 2
+    in_cl <- !is.na(d$CLUSTER_ID)
+    fill_cols[in_cl] <- cluster_pal(length(ids))[match(d$CLUSTER_ID[in_cl], ids)]
   }
   leafletProxy("map") %>%
-    clearGroup("Large Wood") %>%
+    clearGroup("Large wood (DBSCAN clusters)") %>%
     # Clustered large wood full size, noise smaller and faded
     addCircleMarkers(data = d,
                      fillColor = fill_cols,
@@ -148,7 +177,7 @@ observe({
                                     "<br><b>Geomorphic unit:</b>", GeomUnit,
                                     "<br><b>Cluster ID:</b>", ifelse(is.na(CLUSTER_ID), "Noise (not in a cluster)", CLUSTER_ID),
                                     "<br><b>Points in cluster:</b>", ifelse(is.na(CLUSTER_SI), "-", CLUSTER_SI)),
-                     group = "Large Wood")
+                     group = "Large wood (DBSCAN clusters)")
 })
 
 # Bridges and catchers (drawn once)
@@ -169,12 +198,8 @@ observe({
     addAwesomeMarkers(data = catchers_pts,
                       icon = awesomeIcons(icon = "filter", library = "fa",
                                           markerColor = "green", iconColor = "white"),
-                      label = ~paste("LW catcher", id),
-                      popup = ~paste("<b>Large wood catcher:</b>", id,
-                                     "<br><b>Protects:</b>", Protects,
-                                     "<br><b>Rationale:</b>", Rationale,
-                                     "<br><b>Access:</b>", Access,
-                                     "<br><b>Span:</b>", round(Span_m), "m"),
+                      label = ~paste("Catcher", id),
+                      popup = ~popup,
                       options = markerOptions(zIndexOffset = 4000),
                       group = "LW catchers")
 })
